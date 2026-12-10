@@ -1,0 +1,13 @@
+{
+  "name": "@venneir/telemetry",
+  "version": "1.0.0",
+  "description": "Browser SDK for Telemetry: errors, performance, the report button and nudges.",
+  "private": true,
+  "type": "module",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "exports": { ".": { "types": "./index.d.ts", "default": "./index.js" } },
+  "sideEffects": false,
+  "files": ["*.js", "index.d.ts"],
+  "peerDependencies": { "react": ">=18" }
+}
