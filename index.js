@@ -575,7 +575,6 @@ export function shutdownTelemetry() {
   state = null
 }
 
-export { default as ErrorBoundary } from './ErrorBoundary.js'
 export { addCrumb, snapshotCrumbs }
 
 /** Internal, exported for ErrorBoundary. Not part of the public API. */
