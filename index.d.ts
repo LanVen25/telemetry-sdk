@@ -28,7 +28,7 @@ export interface TelemetryOptions {
    *  false hides it (openBugReport() still works from your own menu).
    *  Only shown after setTelemetryUser names a signed-in person. */
   reportButton?: boolean | 'left'
-  /** Address of the nudge receiver, e.g. 'http://192.168.1.69:8080'. Nudge is offered only while it answers. */
+  /** Nudge endpoint. Defaults to the tel-nudge relay beside ingestUrl; '' turns Nudge off. Offered only while the receiver is online. */
   nudgeUrl?: string
   /** Measure Web Vitals and request timing per page load. On by default. */
   performance?: boolean

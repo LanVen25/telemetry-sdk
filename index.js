@@ -221,7 +221,8 @@ export function initTelemetry(options) {
     context,
     enabledInDev = false,
     reportButton = true,
-    nudgeUrl,
+    // Defaults to the tel-nudge relay next to the collector; pass '' to switch Nudge off.
+    nudgeUrl = String(ingestUrl || '').replace(/tel-ingest\/?$/, 'tel-nudge'),
     performance: measurePerformance = true,
     tracePropagationTargets = [],
   } = options || {}
@@ -418,10 +419,11 @@ export function initTelemetry(options) {
 }
 
 /**
- * The nudge channel: a receiver on the team's own machine (telemetry/nudge/knock.py).
- * probe() resolves true only if it answers within 1.5s, which is what lets the button
- * offer Nudge at all. An https page cannot reach a plain http address (mixed content),
- * so there the probe fails quietly and the button stays a plain report button.
+ * The nudge channel. By default this is the tel-nudge relay on the collector (https, so it
+ * works from every app); the receiver on the team's PC (telemetry/nudge/knock.py) polls it.
+ * probe() resolves true only if the relay answers within 1.5s AND the receiver is online,
+ * which is what lets the button offer Nudge at all. A direct http receiver address also
+ * works from http pages such as localhost.
  */
 function makeNudge(base) {
   return {

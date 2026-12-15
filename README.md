@@ -11,3 +11,9 @@ Releases: bump `version`, commit, `git tag vX.Y.Z`, push with tags, then bump th
 
 
 Usage and options: see `index.js` header and `index.d.ts`.
+
+## Nudge
+
+Nudge is on by default. It posts to the `tel-nudge` function next to your `ingestUrl`, and the
+receiver on the team's PC (`telemetry/nudge/knock.py`) polls it. The button offers Nudge only while
+the receiver is online. Pass `nudgeUrl: ''` to `initTelemetry` to turn it off for an app.
