@@ -39,32 +39,40 @@ const STYLE = `
 .mark[hidden] { display: none; }
 .mark:hover, .mark:focus-visible, .mark[aria-expanded="true"] { opacity: 1; color: var(--accent); }
 .mark:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Fixed size on purpose: Report, Nudge and the confirmation screens all share one box, so switching
+   between them never moves the edges. The form fills it (the textarea takes the slack). */
 .panel {
-  position: fixed; z-index: 2147483000; bottom: 52px; width: 360px;
+  position: fixed; z-index: 2147483000; bottom: 52px; width: 360px; height: min(372px, calc(100vh - 96px));
+  display: flex; flex-direction: column;
   padding: 20px; border-radius: 16px; background: var(--bg); color: var(--text);
   border: 1px solid var(--border); box-shadow: var(--shadow);
   font-size: 14px; line-height: 1.5;
+  opacity: 0; visibility: hidden; pointer-events: none; transform: translateY(10px) scale(.96);
+  transition: opacity .16s ease, transform .2s cubic-bezier(.4,0,1,1), visibility 0s linear .2s;
 }
-.panel[hidden] { display: none; }
+.panel.open {
+  opacity: 1; visibility: visible; pointer-events: auto; transform: none;
+  transition: opacity .18s ease, transform .3s cubic-bezier(.2,1.25,.35,1), visibility 0s;
+}
 /* Phones: a full-width sheet rather than a floating card. */
 @media (max-width: 480px) {
   .panel { left: 12px !important; right: 12px !important; width: auto; }
 }
-.head { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; }
+.head { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; flex: none; }
 .logo { width: 28px; height: 28px; border-radius: 8px; flex: none; display: block; }
 .titles { min-width: 0; }
 .title { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
 .sub { margin: 0; font-size: 12px; color: var(--muted); }
-label { display: block; font-size: 13px; font-weight: 500; margin: 0 0 6px; }
+label { display: block; font-size: 13px; font-weight: 500; margin: 0 0 6px; flex: none; }
 textarea {
-  width: 100%; min-height: 104px; resize: vertical; padding: 10px 12px;
+  width: 100%; flex: 1; min-height: 0; resize: none; padding: 10px 12px;
   font-size: 14px; line-height: 1.5; border-radius: 12px;
   border: 1px solid var(--border); background: var(--field); color: var(--text);
 }
 textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--ring); }
-.note { font-size: 12px; color: var(--muted); margin: 8px 0 16px; }
+.note { font-size: 12px; color: var(--muted); margin: 8px 0 12px; min-height: 36px; flex: none; }
 .note.error { color: var(--error); }
-.row { display: flex; justify-content: flex-end; gap: 8px; }
+.row { display: flex; justify-content: flex-end; gap: 8px; flex: none; }
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
   height: 36px; padding: 0 18px; font-size: 14px; font-weight: 500; border-radius: 999px;
@@ -77,9 +85,10 @@ textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3
 .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .btn:disabled { opacity: .5; cursor: default; }
 .btn .logo { width: 18px; height: 18px; border-radius: 5px; }
-.done { margin: 0 0 16px; }
-.modes { display: flex; gap: 6px; margin: 0 0 14px; padding: 3px; border-radius: 999px; background: var(--soft); }
-.modes[hidden] { display: none; }
+.done { margin: 0 0 16px; flex: 1; }
+.modes { display: flex; gap: 6px; margin: 0 0 14px; padding: 3px; border-radius: 999px; background: var(--soft); flex: none; transition: opacity .2s ease; }
+/* Reserved, not removed, so the box does not jump when the receiver answers. */
+.modes[data-off] { opacity: 0; pointer-events: none; }
 .modes button {
   flex: 1; height: 30px; border: 0; border-radius: 999px; cursor: pointer; font-size: 13px; font-weight: 500;
   background: transparent; color: var(--muted);
@@ -133,10 +142,10 @@ export function mountReportButton(send, { position = 'right', nudge = null } = {
   const side = position === 'left' ? 'left: 12px;' : 'right: 12px;'
 
   root.innerHTML = `
-    <style>${STYLE} .mark, .panel { ${side} }</style>
+    <style>${STYLE} .mark, .panel { ${side} } .panel { transform-origin: bottom ${position === 'left' ? 'left' : 'right'}; }</style>
     <button class="mark" type="button" aria-label="Report a problem" title="Report a problem"
       aria-expanded="false" aria-controls="panel" hidden>${ICON}</button>
-    <div class="panel" id="panel" role="dialog" aria-label="Report a problem" hidden></div>
+    <div class="panel" id="panel" role="dialog" aria-label="Report a problem"></div>
   `
   const mark = root.querySelector('.mark')
   const panel = root.querySelector('.panel')
@@ -158,10 +167,10 @@ export function mountReportButton(send, { position = 'right', nudge = null } = {
     const isNudge = mode === 'nudge'
     panel.innerHTML = `
       ${header(isNudge ? 'Sends a nudge straight to the team' : 'Goes straight to the team in Threads')}
-      <div class="modes" role="group" aria-label="What to send" ${nudgeReady ? '' : 'hidden'}>
+      ${nudge ? `<div class="modes" role="group" aria-label="What to send" ${nudgeReady ? '' : 'data-off'}>
         <button type="button" data-mode="report" aria-pressed="${!isNudge}">Report</button>
         <button type="button" data-mode="nudge" aria-pressed="${isNudge}">Nudge</button>
-      </div>
+      </div>` : ''}
       <label for="what">${isNudge ? 'Why do you need them? Optional' : 'What went wrong?'}</label>
       <textarea id="what" maxlength="${isNudge ? 300 : 4000}"></textarea>
       <p class="note ${error ? 'error' : ''}" role="${error ? 'alert' : 'note'}">${
@@ -242,8 +251,8 @@ export function mountReportButton(send, { position = 'right', nudge = null } = {
 
   function open(prefill = '') {
     applyTheme()
-    // Shown first: a hidden textarea cannot take focus.
-    panel.hidden = false
+    // Opened first: a hidden textarea cannot take focus.
+    panel.classList.add('open')
     mode = 'report'
     nudgeReady = false
     renderForm(prefill)
@@ -252,19 +261,19 @@ export function mountReportButton(send, { position = 'right', nudge = null } = {
     // and never rebuilds a form someone has started typing in.
     if (nudge) {
       nudge.probe().then(ok => {
-        if (!ok || panel.hidden) return
+        if (!ok || !panel.classList.contains('open')) return
         nudgeReady = true
         const modes = panel.querySelector('.modes')
-        if (modes) modes.hidden = false
+        if (modes) modes.removeAttribute('data-off')
       })
     }
   }
   function close() {
-    panel.hidden = true
+    panel.classList.remove('open')
     mark.setAttribute('aria-expanded', 'false')
   }
 
-  mark.addEventListener('click', () => (panel.hidden ? open() : close()))
+  mark.addEventListener('click', () => (panel.classList.contains('open') ? close() : open()))
   // ── Keys belong to the panel ──
   // An app's keyboard shortcuts must never fire while someone types a report.
   // Apps tell "typing" from e.target, but a shadow root retargets that to the
