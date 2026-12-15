@@ -89,11 +89,22 @@ textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3
 .modes { display: flex; gap: 6px; margin: 0 0 14px; padding: 3px; border-radius: 999px; background: var(--soft); flex: none; transition: opacity .2s ease; }
 /* Reserved, not removed, so the box does not jump when the receiver answers. */
 .modes[data-off] { opacity: 0; pointer-events: none; }
-.modes button {
-  flex: 1; height: 30px; border: 0; border-radius: 999px; cursor: pointer; font-size: 13px; font-weight: 500;
-  background: transparent; color: var(--muted);
+.modes { position: relative; }
+/* The white pill slides under whichever side is chosen. */
+.modes .pill {
+  position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc(50% - 6px); border-radius: 999px;
+  background: var(--bg); box-shadow: 0 1px 3px rgba(0,0,0,.12);
+  transition: transform .3s cubic-bezier(.2,1.2,.35,1);
 }
-.modes button[aria-pressed="true"] { background: var(--bg); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+.modes[data-mode="nudge"] .pill { transform: translateX(calc(100% + 6px)); }
+.modes button {
+  position: relative; z-index: 1; flex: 1; height: 30px; border: 0; border-radius: 999px; cursor: pointer;
+  font-size: 13px; font-weight: 500; background: transparent; color: var(--muted); transition: color .2s ease;
+}
+.modes button[aria-pressed="true"] { color: var(--text); }
+/* Words that change with the mode fade out, swap and fade back in, so the box never jumps. */
+.fade { transition: opacity .12s ease, transform .12s ease; }
+.swapping .fade { opacity: 0; transform: translateY(3px); }
 .modes button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media print { .mark, .panel { display: none; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
@@ -163,36 +174,68 @@ export function mountReportButton(send, { position = 'right', nudge = null } = {
   let nudgeReady = false
   let mode = 'report'
 
+  const COPY = {
+    report: { sub: 'Goes straight to the team in Threads', label: 'What went wrong?', max: 4000, btn: 'Send',
+      note: 'The page you are on and your recent steps are attached for the team.' },
+    nudge: { sub: 'Sends a nudge straight to the team', label: 'Why do you need them? Optional', max: 300, btn: 'Nudge',
+      note: 'Your name and this page are sent with it.' },
+  }
+
   const renderForm = (draft = '', error = '') => {
-    const isNudge = mode === 'nudge'
+    const c = COPY[mode]
     panel.innerHTML = `
-      ${header(isNudge ? 'Sends a nudge straight to the team' : 'Goes straight to the team in Threads')}
-      ${nudge ? `<div class="modes" role="group" aria-label="What to send" ${nudgeReady ? '' : 'data-off'}>
-        <button type="button" data-mode="report" aria-pressed="${!isNudge}">Report</button>
-        <button type="button" data-mode="nudge" aria-pressed="${isNudge}">Nudge</button>
+      ${header(c.sub).replace('class="sub"', 'class="sub fade"')}
+      ${nudge ? `<div class="modes" data-mode="${mode}" role="group" aria-label="What to send" ${nudgeReady ? '' : 'data-off'}>
+        <span class="pill"></span>
+        <button type="button" data-mode="report" aria-pressed="${mode === 'report'}">Report</button>
+        <button type="button" data-mode="nudge" aria-pressed="${mode === 'nudge'}">Nudge</button>
       </div>` : ''}
-      <label for="what">${isNudge ? 'Why do you need them? Optional' : 'What went wrong?'}</label>
-      <textarea id="what" maxlength="${isNudge ? 300 : 4000}"></textarea>
-      <p class="note ${error ? 'error' : ''}" role="${error ? 'alert' : 'note'}">${
-        error || (isNudge ? 'Your name and this page are sent with it.' : 'The page you are on and your recent steps are attached for the team.')
-      }</p>
+      <label class="fade" for="what">${c.label}</label>
+      <textarea id="what" maxlength="${c.max}"></textarea>
+      <p class="note fade ${error ? 'error' : ''}" role="${error ? 'alert' : 'note'}">${error || c.note}</p>
       <div class="row">
         <button class="btn" type="button" data-cancel>Cancel</button>
-        <button class="btn primary" type="button" data-send>${isNudge ? 'Nudge' : 'Send'}</button>
+        <button class="btn primary" type="button" data-send>${c.btn}</button>
       </div>
     `
     const text = panel.querySelector('textarea')
     const sendBtn = panel.querySelector('[data-send]')
+    const modes = panel.querySelector('.modes')
     text.value = draft
-    const sync = () => { sendBtn.disabled = !isNudge && !text.value.trim() }
+    const sync = () => { sendBtn.disabled = mode === 'report' && !text.value.trim() }
     sync()
     text.addEventListener('input', sync)
-    for (const b of panel.querySelectorAll('[data-mode]')) {
-      b.addEventListener('click', () => { mode = b.dataset.mode; renderForm(text.value) })
+
+    // Switch in place: the form, its text and its focus stay, only the words and the pill move.
+    let swapTimer = 0
+    const switchTo = next => {
+      if (next === mode) return
+      mode = next
+      modes.dataset.mode = next
+      for (const b of modes.querySelectorAll('[data-mode]')) b.setAttribute('aria-pressed', String(b.dataset.mode === next))
+      panel.classList.add('swapping')
+      clearTimeout(swapTimer)
+      swapTimer = setTimeout(() => {
+        const n = COPY[next]
+        panel.querySelector('.sub').textContent = n.sub
+        panel.querySelector('label').textContent = n.label
+        const note = panel.querySelector('.note')
+        note.textContent = n.note
+        note.classList.remove('error')
+        note.setAttribute('role', 'note')
+        text.maxLength = n.max
+        sendBtn.textContent = n.btn
+        sync()
+        panel.classList.remove('swapping')
+      }, 120)
+      text.focus()
     }
+    if (modes) for (const b of modes.querySelectorAll('[data-mode]')) b.addEventListener('click', () => switchTo(b.dataset.mode))
+
     panel.querySelector('[data-cancel]').addEventListener('click', close)
     sendBtn.addEventListener('click', () => {
       const description = text.value.trim()
+      const isNudge = mode === 'nudge'
       sendBtn.disabled = true
       text.disabled = true
       sendBtn.textContent = 'Sending'
