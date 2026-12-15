@@ -42,7 +42,7 @@ const STYLE = `
 /* Fixed size on purpose: Report, Nudge and the confirmation screens all share one box, so switching
    between them never moves the edges. The form fills it (the textarea takes the slack). */
 .panel {
-  position: fixed; z-index: 2147483000; bottom: 52px; width: 360px; height: min(372px, calc(100vh - 96px));
+  position: fixed; z-index: 2147483000; bottom: 52px; width: 360px; height: min(404px, calc(100vh - 96px));
   display: flex; flex-direction: column;
   padding: 20px; border-radius: 16px; background: var(--bg); color: var(--text);
   border: 1px solid var(--border); box-shadow: var(--shadow);
@@ -103,6 +103,24 @@ textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3
 }
 .modes button[aria-pressed="true"] { color: var(--text); }
 /* Words that change with the mode fade out, swap and fade back in, so the box never jumps. */
+/* Who a nudge goes to. Collapsed in Report mode, so the box stays the same size and only the textarea gives way. */
+.to {
+  display: flex; flex-wrap: wrap; gap: 6px; overflow-y: auto; flex: none; max-height: 0; opacity: 0; margin: 0;
+  transition: max-height .3s ease, opacity .2s ease, margin .3s ease;
+}
+.panel[data-mode="nudge"] .to { max-height: 84px; opacity: 1; margin: 0 0 12px; }
+.chip {
+  display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border-radius: 999px; cursor: pointer;
+  font-size: 13px; border: 1px solid var(--border); background: var(--soft); color: var(--text);
+  transition: background .15s ease, border-color .15s ease, color .15s ease;
+}
+.chip:hover { background: var(--soft-hover); }
+.chip[aria-pressed="true"] { background: var(--accent); border-color: transparent; color: var(--on-accent); }
+.chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.chip .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--border); flex: none; }
+.chip .dot.on { background: var(--accent); }
+.chip[aria-pressed="true"] .dot { background: var(--on-accent); opacity: .8; }
+.chip .tag { font-size: 11px; opacity: .65; }
 .fade { transition: opacity .12s ease, transform .12s ease; }
 .swapping .fade { opacity: 0; transform: translateY(3px); }
 .modes button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -140,6 +158,8 @@ const ICON =
 
 let api = null
 
+const esc = v => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+
 /**
  * Mount the mark. `send(description)` resolves with `{ thread_url }` on
  * delivery and rejects on failure; the panel owns every state around it.
@@ -173,6 +193,9 @@ export function mountReportButton(send, { position = 'right', nudge = null } = {
   // Nudge is offered only once the receiver has answered a probe on this open.
   let nudgeReady = false
   let mode = 'report'
+  let directory = { people: [], teams: [] }   // who can be nudged, from the relay
+  let refreshPicker = null                    // set by the form that is on screen
+  const audience = new Set()                  // 'p:<id>' and 't:<team>' the sender has picked
 
   const COPY = {
     report: { sub: 'Goes straight to the team in Threads', label: 'What went wrong?', max: 4000, btn: 'Send',
@@ -180,9 +203,16 @@ export function mountReportButton(send, { position = 'right', nudge = null } = {
     nudge: { sub: 'Sends a nudge straight to the team', label: 'Why do you need them? Optional', max: 300, btn: 'Nudge',
       note: 'Your name and this page are sent with it.' },
   }
+  const hasPicker = () => directory.people.length > 0
+  const noteFor = m => (m === 'nudge' && hasPicker() && audience.size === 0 ? 'Pick at least one person or team.' : COPY[m].note)
+  const chipsHtml = () => [
+    ...directory.teams.map(t => `<button type="button" class="chip" data-to="t:${esc(t.name)}" aria-pressed="${audience.has('t:' + t.name)}"><span class="dot ${t.online ? 'on' : ''}"></span>${esc(t.name)}<span class="tag">team</span></button>`),
+    ...directory.people.map(x => `<button type="button" class="chip" data-to="p:${x.id}" aria-pressed="${audience.has('p:' + x.id)}"><span class="dot ${x.online ? 'on' : ''}"></span>${esc(x.name)}</button>`),
+  ].join('')
 
   const renderForm = (draft = '', error = '') => {
     const c = COPY[mode]
+    panel.dataset.mode = mode
     panel.innerHTML = `
       ${header(c.sub).replace('class="sub"', 'class="sub fade"')}
       ${nudge ? `<div class="modes" data-mode="${mode}" role="group" aria-label="What to send" ${nudgeReady ? '' : 'data-off'}>
@@ -190,9 +220,10 @@ export function mountReportButton(send, { position = 'right', nudge = null } = {
         <button type="button" data-mode="report" aria-pressed="${mode === 'report'}">Report</button>
         <button type="button" data-mode="nudge" aria-pressed="${mode === 'nudge'}">Nudge</button>
       </div>` : ''}
+      ${nudge ? `<div class="to" role="group" aria-label="Send the nudge to">${chipsHtml()}</div>` : ''}
       <label class="fade" for="what">${c.label}</label>
       <textarea id="what" maxlength="${c.max}"></textarea>
-      <p class="note fade ${error ? 'error' : ''}" role="${error ? 'alert' : 'note'}">${error || c.note}</p>
+      <p class="note fade ${error ? 'error' : ''}" role="${error ? 'alert' : 'note'}">${error || noteFor(mode)}</p>
       <div class="row">
         <button class="btn" type="button" data-cancel>Cancel</button>
         <button class="btn primary" type="button" data-send>${c.btn}</button>
@@ -202,7 +233,9 @@ export function mountReportButton(send, { position = 'right', nudge = null } = {
     const sendBtn = panel.querySelector('[data-send]')
     const modes = panel.querySelector('.modes')
     text.value = draft
-    const sync = () => { sendBtn.disabled = mode === 'report' && !text.value.trim() }
+    const sync = () => {
+      sendBtn.disabled = mode === 'report' ? !text.value.trim() : hasPicker() && audience.size === 0
+    }
     sync()
     text.addEventListener('input', sync)
 
@@ -212,6 +245,7 @@ export function mountReportButton(send, { position = 'right', nudge = null } = {
       if (next === mode) return
       mode = next
       modes.dataset.mode = next
+      panel.dataset.mode = next
       for (const b of modes.querySelectorAll('[data-mode]')) b.setAttribute('aria-pressed', String(b.dataset.mode === next))
       panel.classList.add('swapping')
       clearTimeout(swapTimer)
@@ -220,7 +254,7 @@ export function mountReportButton(send, { position = 'right', nudge = null } = {
         panel.querySelector('.sub').textContent = n.sub
         panel.querySelector('label').textContent = n.label
         const note = panel.querySelector('.note')
-        note.textContent = n.note
+        note.textContent = noteFor(next)
         note.classList.remove('error')
         note.setAttribute('role', 'note')
         text.maxLength = n.max
@@ -229,6 +263,23 @@ export function mountReportButton(send, { position = 'right', nudge = null } = {
         panel.classList.remove('swapping')
       }, 120)
       text.focus()
+    }
+    // One listener on the container: chips arrive later, when the relay has answered.
+    const to = panel.querySelector('.to')
+    const note = panel.querySelector('.note')
+    if (to) to.addEventListener('click', e => {
+      const b = e.target.closest('[data-to]')
+      if (!b) return
+      const k = b.dataset.to
+      if (audience.has(k)) audience.delete(k); else audience.add(k)
+      b.setAttribute('aria-pressed', String(audience.has(k)))
+      if (!note.classList.contains('error')) note.textContent = noteFor(mode)
+      sync()
+    })
+    refreshPicker = () => {
+      if (to) to.innerHTML = chipsHtml()
+      if (!note.classList.contains('error')) note.textContent = noteFor(mode)
+      sync()
     }
     if (modes) for (const b of modes.querySelectorAll('[data-mode]')) b.addEventListener('click', () => switchTo(b.dataset.mode))
 
@@ -240,7 +291,7 @@ export function mountReportButton(send, { position = 'right', nudge = null } = {
       text.disabled = true
       sendBtn.textContent = 'Sending'
       if (isNudge) {
-        nudge.send(description).then(renderNudged, () =>
+        nudge.send(description, [...audience]).then(renderNudged, () =>
           renderForm(description, 'The nudge did not arrive. Try again, or send a report instead.')
         )
         return
@@ -298,14 +349,18 @@ export function mountReportButton(send, { position = 'right', nudge = null } = {
     panel.classList.add('open')
     mode = 'report'
     nudgeReady = false
+    audience.clear()
+    directory = { people: [], teams: [] }
     renderForm(prefill)
     mark.setAttribute('aria-expanded', 'true')
     // Ask the receiver before offering it. A late answer only reveals the switch,
     // and never rebuilds a form someone has started typing in.
     if (nudge) {
-      nudge.probe().then(ok => {
-        if (!ok || !panel.classList.contains('open')) return
+      nudge.probe().then(found => {
+        if (!found || !panel.classList.contains('open')) return
         nudgeReady = true
+        directory = { people: found.people || [], teams: found.teams || [] }
+        if (refreshPicker) refreshPicker()
         const modes = panel.querySelector('.modes')
         if (modes) modes.removeAttribute('data-off')
       })

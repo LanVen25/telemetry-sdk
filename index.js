@@ -426,23 +426,26 @@ export function initTelemetry(options) {
  * works from http pages such as localhost.
  */
 function makeNudge(base) {
+  const get = path => {
+    const ctl = new AbortController()
+    const timer = setTimeout(() => ctl.abort(), 1500)
+    return fetch(`${base}${path}`, { signal: ctl.signal, cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : null))
+      .catch(() => null)
+      .finally(() => clearTimeout(timer))
+  }
   return {
-    probe: () => {
-      const ctl = new AbortController()
-      const timer = setTimeout(() => ctl.abort(), 1500)
-      return fetch(`${base}/ping`, { signal: ctl.signal, cache: 'no-store' })
-        .then(r => (r.ok ? r.json() : null))
-        .then(b => Boolean(b && b.ok))
-        .catch(() => false)
-        .finally(() => clearTimeout(timer))
-    },
-    send: reason => {
+    // The relay's directory of who can be nudged, or a bare { ok } from a direct receiver. null = unavailable.
+    probe: () =>
+      get('/people').then(d => (d && d.ok ? d : get('/ping').then(p => (p && p.ok ? { people: [], teams: [] } : null)))),
+    send: (reason, to = []) => {
       const u = state?.user
       const body = new URLSearchParams({
         name: u?.name || u?.email || 'Someone',
         reason: String(reason || '').slice(0, 300),
         app: state?.app || '',
         page: location.pathname,
+        to: to.join(','),
       })
       // Form encoded on purpose: a "simple" request needs no CORS preflight of its own.
       return fetch(`${base}/knock`, { method: 'POST', body }).then(r => {
