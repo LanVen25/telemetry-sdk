@@ -435,17 +435,15 @@ function makeNudge(base) {
       .finally(() => clearTimeout(timer))
   }
   return {
-    // The relay's directory of who can be nudged, or a bare { ok } from a direct receiver. null = unavailable.
-    probe: () =>
-      get('/people').then(d => (d && d.ok ? d : get('/ping').then(p => (p && p.ok ? { people: [], teams: [] } : null)))),
-    send: (reason, to = []) => {
+    // True only if the receiver is online.
+    probe: () => get('/ping').then(p => Boolean(p && p.ok)),
+    send: reason => {
       const u = state?.user
       const body = new URLSearchParams({
         name: u?.name || u?.email || 'Someone',
         reason: String(reason || '').slice(0, 300),
         app: state?.app || '',
         page: location.pathname,
-        to: to.join(','),
       })
       // Form encoded on purpose: a "simple" request needs no CORS preflight of its own.
       return fetch(`${base}/knock`, { method: 'POST', body }).then(r => {
