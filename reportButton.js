@@ -350,7 +350,7 @@ export function mountReportButton(send, { position = 'right', nudge = null } = {
 
   // ── Pick who to nudge: teams on top, then people. A team row selects all of its members. ──
   const initials = name => String(name).split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('')
-  const members = (kind, v) => nudge.data.staff.filter(p => p[kind === 'team' ? 'team' : 'dept'] === v)
+  const members = (kind, v) => nudge.data.staff.filter(p => (kind === 'all' ? Boolean(p.team) : p[kind === 'team' ? 'team' : 'dept'] === v))
   const buildList = () => {
     const { staff, teams, depts } = nudge.data
     const group = (kind, label, v) => {
@@ -363,6 +363,7 @@ export function mountReportButton(send, { position = 'right', nudge = null } = {
       return
     }
     list.innerHTML = [
+      ...(teams.length > 1 ? [group('all', 'Every team', teams.length === 2 ? 'Both teams' : 'All teams')] : []),
       ...teams.map(t => group('team', 'Team', t)),
       ...depts.map(d => group('dept', 'Department', d)),
       ...staff.map(p => `<button type="button" class="person" data-ref="${esc(p.ref)}" data-q="${esc((p.name + ' ' + p.team + ' ' + p.dept).toLowerCase())}" aria-pressed="false">
