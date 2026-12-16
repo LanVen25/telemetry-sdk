@@ -108,6 +108,13 @@ const STYLE = `
   grid-template-rows: 1fr; opacity: 1; visibility: visible; pointer-events: auto;
   transition: grid-template-rows .34s cubic-bezier(.3,.9,.3,1), opacity .24s ease .08s, visibility 0s;
 }
+.panel[data-alert]:not([data-view="history"]) .sec-alert {
+  grid-template-rows: 1fr; opacity: 1; visibility: visible; pointer-events: auto;
+  transition: grid-template-rows .34s cubic-bezier(.3,.9,.3,1), opacity .24s ease .08s, visibility 0s;
+}
+.banner { display: flex; gap: 10px; align-items: center; padding: 10px 12px; margin: 0 0 14px; border-radius: 12px; background: var(--soft); border: 1px solid var(--accent); font-size: 13px; line-height: 1.4; }
+.banner .atext { flex: 1; min-width: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-word; }
+.banner .amore { color: var(--muted); font-size: 12px; }
 .head { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; }
 .logo { width: 28px; height: 28px; border-radius: 8px; flex: none; display: block; }
 .titles { min-width: 0; }
@@ -280,6 +287,10 @@ export function mountReportButton(send, { position = 'right', nudge = null } = {
     <button class="mark" type="button" aria-label="Report a problem" title="Report a problem"
       aria-expanded="false" aria-controls="panel" hidden>${ICON}<span class="count" aria-hidden="true"></span></button>
     <div class="panel" id="panel" role="dialog" aria-label="Report a problem" data-view="report">
+      <div class="sec sec-alert"><div>
+        <div class="banner" role="status"><div class="atext"><b></b> <span class="awhy"></span><div class="amore"></div></div>
+          <span class="grp"><button class="btn small" type="button" data-agot>Got it</button><button class="btn small" type="button" data-ahist>View</button></span></div>
+      </div></div>
       <div class="head">
         <img class="logo" src="${THREADS_LOGO}" alt="" />
         <div class="titles"><p class="title fade">${COPY.report.title}</p><p class="sub fade">${COPY.report.sub}</p></div>
@@ -545,6 +556,8 @@ export function mountReportButton(send, { position = 'right', nudge = null } = {
     loadHistory()
   }
   $('[data-history]').addEventListener('click', showHistory)
+  $('[data-ahist]').addEventListener('click', showHistory)
+  $('[data-agot]').addEventListener('click', () => { const top = nudge.data.unread[0]; if (top) nudge.read(top.id) })
   $('[data-back]').addEventListener('click', () => {
     $('.title').textContent = COPY[mode].title
     $('.sub').textContent = COPY[mode].sub
@@ -607,6 +620,15 @@ export function mountReportButton(send, { position = 'right', nudge = null } = {
       tail.firstChild.textContent = `${more} more waiting`
     } else if (tail) tail.remove()
     const n = unread.length
+    // While the panel is open the cards are hidden, so the newest nudge shows as a banner inside it instead.
+    if (n) {
+      const top = unread[0]
+      $('.banner b').textContent = `${top.name} needs you`
+      $('.awhy').textContent = top.reason ? `· ${top.reason}` : ''
+      $('.amore').textContent = n > 1 ? `${n - 1} more waiting` : ''
+      $('.amore').hidden = n < 2
+      panel.setAttribute('data-alert', '')
+    } else panel.removeAttribute('data-alert')
     panel.querySelector('.hbadge').textContent = n ? String(n > 9 ? '9+' : n) : ''
     mark.classList.toggle('alert', n > 0)
     mark.querySelector('.count').textContent = n > 9 ? '9+' : String(n || '')
