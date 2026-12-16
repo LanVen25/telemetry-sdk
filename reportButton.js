@@ -75,6 +75,9 @@ const STYLE = `
 @keyframes toast-out { to { opacity: 0; transform: translateX(24px) scale(.94) } }
 .toasts[hidden] { display: none; }
 .toast b { font-weight: 600; }
+.toast .times { margin-left: 4px; padding: 1px 7px; border-radius: 999px; background: var(--soft); color: var(--muted); font-size: 11px; }
+.toast.bump { animation: bump .45s cubic-bezier(.2,1.5,.4,1); }
+@keyframes bump { 0% { transform: scale(.96) } 50% { transform: scale(1.03) } 100% { transform: none } }
 .toast .why { margin: 2px 0 0; color: var(--text); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-word; }
 .toast .where { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
 .toast .acts { display: flex; justify-content: flex-end; gap: 6px; margin-top: 8px; }
@@ -557,7 +560,7 @@ export function mountReportButton(send, { position = 'right', nudge = null } = {
   }
   $('[data-history]').addEventListener('click', showHistory)
   $('[data-ahist]').addEventListener('click', showHistory)
-  $('[data-agot]').addEventListener('click', () => { const top = nudge.data.unread[0]; if (top) nudge.read(top.id) })
+  $('[data-agot]').addEventListener('click', () => { const g = groupsOf(nudge.data.unread)[0]; if (g) readGroup(g.key) })
   $('[data-back]').addEventListener('click', () => {
     $('.title').textContent = COPY[mode].title
     $('.sub').textContent = COPY[mode].sub
@@ -584,30 +587,58 @@ export function mountReportButton(send, { position = 'right', nudge = null } = {
 
   // ── Incoming nudges ──
   const MAX_TOASTS = 3
-  const dismiss = (el, id) => {
-    if (id) nudge.read(id)
-    el.classList.add('out')
-    setTimeout(() => el.remove(), 220)
+  // Repeat nudges from one person collapse into one card: the latest reason, and a count.
+  const groupsOf = unread => {
+    const map = new Map()
+    for (const n of unread) { // newest first, so the first one seen is the latest
+      const k = n.name.trim().toLowerCase()
+      if (!map.has(k)) map.set(k, { key: k, latest: n, ids: [] })
+      map.get(k).ids.push(n.id)
+    }
+    return [...map.values()]
+  }
+  const readGroup = key => {
+    const g = groupsOf(nudge.data.unread).find(x => x.key === key)
+    if (g) for (const id of g.ids) nudge.read(id)
+  }
+  const fillToast = (el, g) => {
+    const n = g.latest
+    el.innerHTML = `<b>${esc(n.name)}</b> needs you${g.ids.length > 1 ? ` <span class="times">${g.ids.length} nudges</span>` : ''}${n.reason ? `<p class="why">${esc(n.reason)}</p>` : ''}
+      <p class="where">${esc([n.app, n.page].filter(Boolean).join(' · '))}</p>
+      <div class="acts"><button class="btn primary" type="button">${g.ids.length > 1 ? 'Got them' : 'Got it'}</button></div>`
+    el.querySelector('button').addEventListener('click', () => {
+      el.classList.add('out')
+      setTimeout(() => el.remove(), 220)
+      readGroup(g.key)
+    })
   }
   const drawToasts = () => {
     const unread = nudge ? nudge.data.unread : []
-    const shown = unread.slice(0, MAX_TOASTS).reverse() // newest nearest the mark
-    const keep = new Set(shown.map(n => n.id))
+    const groups = groupsOf(unread)
+    const shown = groups.slice(0, MAX_TOASTS).reverse() // newest nearest the mark
+    const keep = new Set(shown.map(g => g.key))
     for (const el of [...toasts.children]) if (el.dataset.id && !keep.has(el.dataset.id) && !el.classList.contains('out')) {
       el.classList.add('out'); setTimeout(() => el.remove(), 220)
     }
-    for (const n of shown) {
-      if (toasts.querySelector(`[data-id="${CSS.escape(n.id)}"]`)) continue
-      const el = document.createElement('div')
-      el.className = 'toast'
-      el.dataset.id = n.id
-      el.innerHTML = `<b>${esc(n.name)}</b> needs you${n.reason ? `<p class="why">${esc(n.reason)}</p>` : ''}
-        <p class="where">${esc([n.app, n.page].filter(Boolean).join(' · '))}</p>
-        <div class="acts"><button class="btn primary" type="button">Got it</button></div>`
-      el.querySelector('button').addEventListener('click', () => dismiss(el, n.id))
-      toasts.appendChild(el)
+    for (const g of shown) {
+      let el = [...toasts.children].find(c => c.dataset.id === g.key && !c.classList.contains('out'))
+      if (el) {
+        // Same person again: update the card in place and give it a nudge of its own.
+        if (el.dataset.n !== String(g.ids.length) || el.dataset.latest !== g.latest.id) {
+          fillToast(el, g)
+          el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump')
+        }
+      } else {
+        el = document.createElement('div')
+        el.className = 'toast'
+        el.dataset.id = g.key
+        fillToast(el, g)
+        toasts.appendChild(el)
+      }
+      el.dataset.n = String(g.ids.length)
+      el.dataset.latest = g.latest.id
     }
-    const more = unread.length - MAX_TOASTS
+    const more = groups.length - MAX_TOASTS
     let tail = toasts.querySelector('.more')
     if (more > 0) {
       if (!tail) {
@@ -617,16 +648,17 @@ export function mountReportButton(send, { position = 'right', nudge = null } = {
         tail.querySelector('button').addEventListener('click', () => nudge.read('all'))
         toasts.prepend(tail)
       }
-      tail.firstChild.textContent = `${more} more waiting`
+      tail.firstChild.textContent = `${more} more ${more === 1 ? 'person' : 'people'} waiting`
     } else if (tail) tail.remove()
     const n = unread.length
     // While the panel is open the cards are hidden, so the newest nudge shows as a banner inside it instead.
     if (n) {
-      const top = unread[0]
-      $('.banner b').textContent = `${top.name} needs you`
-      $('.awhy').textContent = top.reason ? `· ${top.reason}` : ''
-      $('.amore').textContent = n > 1 ? `${n - 1} more waiting` : ''
-      $('.amore').hidden = n < 2
+      const g = groups[0]
+      $('.banner b').textContent = `${g.latest.name} needs you`
+      $('.awhy').textContent = (g.ids.length > 1 ? `· ${g.ids.length} nudges` : '') + (g.latest.reason ? `${g.ids.length > 1 ? ', latest: ' : '· '}${g.latest.reason}` : '')
+      $('.amore').textContent = groups.length > 1 ? `${groups.length - 1} more ${groups.length === 2 ? 'person' : 'people'} waiting` : ''
+      $('.amore').hidden = groups.length < 2
+      $('[data-agot]').textContent = g.ids.length > 1 ? 'Got them' : 'Got it'
       panel.setAttribute('data-alert', '')
     } else panel.removeAttribute('data-alert')
     panel.querySelector('.hbadge').textContent = n ? String(n > 9 ? '9+' : n) : ''
