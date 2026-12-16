@@ -14,6 +14,10 @@ Usage and options: see `index.js` header and `index.d.ts`.
 
 ## Nudge
 
-Nudge is on by default. It posts to the `tel-nudge` function next to your `ingestUrl`, and the
-receiver on the team's PC (`telemetry/nudge/knock.py`) polls it. The button offers Nudge only while
-the receiver is online. Pass `nudgeUrl: ''` to `initTelemetry` to turn it off for an app.
+Staff can nudge each other from the bug button. A nudge reaches every app and tab the person has open: the
+bug mark dances, a card appears beside it, and "Got it" in one place clears it in all of them.
+
+Who counts as staff is a list a super admin keeps in the Telemetry dashboard (Staff). The SDK identifies the
+signed in person by the email passed to `setTelemetryUser`; only an address on that list sees Nudge.
+Delivery is a Supabase Realtime broadcast channel per person, opened by the SDK itself (no dependency).
+Pass `nudgeUrl: ''` to `initTelemetry` to turn it off for an app.

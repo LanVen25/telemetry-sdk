@@ -42,6 +42,7 @@ import { boundedBody, scrubBody, scrubText, scrubUrl, scrubValue } from './scrub
 import { addCrumb, clearCrumbs, install as installCrumbs, observeRequests, snapshotCrumbs } from './breadcrumbs.js'
 import { configureTransport, enqueue, flush, installFlushHooks, sendNow } from './transport.js'
 import { installPerf } from './perf.js'
+import { makeNudge } from './nudge.js'
 import { mountReportButton, openReportPanel, setReportVisible } from './reportButton.js'
 import { readDevice } from './device.js'
 
@@ -353,9 +354,11 @@ export function initTelemetry(options) {
   // app's own menu. The mark itself stays hidden until setTelemetryUser names
   // someone: only signed-in people can report.
   state.showReportMark = reportButton !== false
+  state.nudge = nudgeUrl ? makeNudge(String(nudgeUrl).replace(/\/+$/, ''), anonKey, () => state) : null
+  if (state.nudge) state.teardown.push(() => state.nudge.destroy())
   const reporter = mountReportButton(reportBug, {
     position: reportButton === 'left' ? 'left' : 'right',
-    nudge: nudgeUrl ? makeNudge(String(nudgeUrl).replace(/\/+$/, '')) : null,
+    nudge: state.nudge,
   })
   if (reporter) state.teardown.push(reporter.remove)
 
@@ -419,41 +422,6 @@ export function initTelemetry(options) {
 }
 
 /**
- * The nudge channel. By default this is the tel-nudge relay on the collector (https, so it
- * works from every app); the receiver on the team's PC (telemetry/nudge/knock.py) polls it.
- * probe() resolves true only if the relay answers within 1.5s AND the receiver is online,
- * which is what lets the button offer Nudge at all. A direct http receiver address also
- * works from http pages such as localhost.
- */
-function makeNudge(base) {
-  const get = path => {
-    const ctl = new AbortController()
-    const timer = setTimeout(() => ctl.abort(), 1500)
-    return fetch(`${base}${path}`, { signal: ctl.signal, cache: 'no-store' })
-      .then(r => (r.ok ? r.json() : null))
-      .catch(() => null)
-      .finally(() => clearTimeout(timer))
-  }
-  return {
-    // True only if the receiver is online.
-    probe: () => get('/ping').then(p => Boolean(p && p.ok)),
-    send: reason => {
-      const u = state?.user
-      const body = new URLSearchParams({
-        name: u?.name || u?.email || 'Someone',
-        reason: String(reason || '').slice(0, 300),
-        app: state?.app || '',
-        page: location.pathname,
-      })
-      // Form encoded on purpose: a "simple" request needs no CORS preflight of its own.
-      return fetch(`${base}/knock`, { method: 'POST', body }).then(r => {
-        if (!r.ok) throw new Error(`nudge failed: ${r.status}`)
-      })
-    },
-  }
-}
-
-/**
  * Attach the signed-in person. Call after auth resolves, and again with null on
  * sign-out so their identity is not attached to the next person's errors on a
  * shared machine, which is the normal case on a lab or kiosk device.
@@ -467,10 +435,12 @@ export function setTelemetryUser(user) {
   setReportVisible(Boolean(user) && state.showReportMark && !state.pageHidesMark)
   if (!user) {
     state.user = null
+    state.nudge?.reset()
     return
   }
   if (typeof user === 'string') {
     state.user = { id: user, name: null, email: null }
+    state.nudge?.reset()
     return
   }
   state.user = {
@@ -478,6 +448,7 @@ export function setTelemetryUser(user) {
     name: user.name ?? user.full_name ?? user.display_name ?? null,
     email: user.email ?? null,
   }
+  state.nudge?.identify(state.user.email)
 }
 
 /** Merge extra context onto every subsequent event. Scrubbed like everything else. */
