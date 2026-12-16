@@ -97,6 +97,10 @@ const STYLE = `
   opacity: 1; visibility: visible; pointer-events: auto; transform: none;
   transition: opacity .18s ease, transform .3s cubic-bezier(.2,1.25,.35,1), visibility 0s;
 }
+/* A closed panel takes no touches. Its sections set visibility: visible and pointer-events: auto for the
+   current view, which beats the panel's own hidden state, so without this the closed panel's controls sat
+   invisibly over the middle of the screen and swallowed every swipe (the page would not scroll on phones). */
+.panel:not(.open), .panel:not(.open) * { pointer-events: none !important; }
 @media (max-width: 480px) {
   .panel { left: 12px !important; right: 12px !important; width: auto; }
 }
