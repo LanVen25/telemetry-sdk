@@ -16,7 +16,7 @@ const HEARTBEAT_MS = 25_000
 
 export function makeNudge(base, anonKey, getState) {
   const listeners = new Set()
-  const data = { me: null, staff: [], teams: [], unread: [] }
+  const data = { me: null, staff: [], teams: [], depts: [], unread: [] }
   let email = ''
   let ws = null
   let beat = 0
@@ -43,6 +43,7 @@ export function makeNudge(base, anonKey, getState) {
         data.me = d.me
         data.staff = d.staff || []
         data.teams = d.teams || []
+        data.depts = d.depts || []
         const fresh = (d.unread || []).filter(n => !data.unread.some(u => u.id === n.id))
         data.unread = d.unread || []
         emit({ type: 'state', fresh })
@@ -118,7 +119,7 @@ export function makeNudge(base, anonKey, getState) {
       gen++
       email = ''
       close()
-      data.me = null; data.staff = []; data.teams = []; data.unread = []
+      data.me = null; data.staff = []; data.teams = []; data.depts = []; data.unread = []
       emit({ type: 'state', fresh: [] })
     },
     destroy() { this.reset(); document.removeEventListener('visibilitychange', onVisibility) },

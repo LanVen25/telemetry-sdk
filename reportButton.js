@@ -350,28 +350,30 @@ export function mountReportButton(send, { position = 'right', nudge = null } = {
 
   // ── Pick who to nudge: teams on top, then people. A team row selects all of its members. ──
   const initials = name => String(name).split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('')
-  const teamMembers = team => nudge.data.staff.filter(p => p.team === team)
+  const members = (kind, v) => nudge.data.staff.filter(p => p[kind === 'team' ? 'team' : 'dept'] === v)
   const buildList = () => {
-    const { staff, teams } = nudge.data
+    const { staff, teams, depts } = nudge.data
+    const group = (kind, label, v) => {
+      const n = members(kind, v).length
+      return `<button type="button" class="person team" data-kind="${kind}" data-group="${esc(v)}" data-q="${esc((label + ' ' + v).toLowerCase())}" aria-pressed="false">
+        <span class="av">${esc(initials(v))}</span><span class="who"><b>${esc(v)}</b><span>${label} · ${n} ${n === 1 ? 'person' : 'people'}</span></span><span class="tick">${TICK}</span></button>`
+    }
     if (!staff.length) {
       list.innerHTML = '<p class="empty">Nobody else is on the staff list yet.</p>'
       return
     }
     list.innerHTML = [
-      ...teams.map(t => {
-        const n = teamMembers(t).length
-        return `<button type="button" class="person team" data-team="${esc(t)}" data-q="${esc(t.toLowerCase())}" aria-pressed="false">
-          <span class="av">${esc(initials(t))}</span><span class="who"><b>${esc(t)}</b><span>${n} ${n === 1 ? 'person' : 'people'}</span></span><span class="tick">${TICK}</span></button>`
-      }),
-      ...staff.map(p => `<button type="button" class="person" data-ref="${esc(p.ref)}" data-q="${esc((p.name + ' ' + p.team).toLowerCase())}" aria-pressed="false">
-        <span class="av">${esc(initials(p.name))}</span><span class="who"><b>${esc(p.name)}</b>${p.team ? `<span>${esc(p.team)}</span>` : ''}</span><span class="tick">${TICK}</span></button>`),
+      ...teams.map(t => group('team', 'Team', t)),
+      ...depts.map(d => group('dept', 'Department', d)),
+      ...staff.map(p => `<button type="button" class="person" data-ref="${esc(p.ref)}" data-q="${esc((p.name + ' ' + p.team + ' ' + p.dept).toLowerCase())}" aria-pressed="false">
+        <span class="av">${esc(initials(p.name))}</span><span class="who"><b>${esc(p.name)}</b>${p.team || p.dept ? `<span>${esc([p.team, p.dept].filter(Boolean).join(' · '))}</span>` : ''}</span><span class="tick">${TICK}</span></button>`),
     ].join('')
     paint()
   }
   const paint = () => {
     for (const el of list.querySelectorAll('.person')) {
-      if (el.dataset.team) {
-        const m = teamMembers(el.dataset.team)
+      if (el.dataset.group) {
+        const m = members(el.dataset.kind, el.dataset.group)
         const on = m.filter(p => picked.has(p.ref)).length
         el.setAttribute('aria-pressed', String(on === m.length && on > 0))
         if (on && on < m.length) el.setAttribute('data-some', ''); else el.removeAttribute('data-some')
@@ -384,8 +386,8 @@ export function mountReportButton(send, { position = 'right', nudge = null } = {
   list.addEventListener('click', e => {
     const el = e.target.closest('.person')
     if (!el) return
-    if (el.dataset.team) {
-      const m = teamMembers(el.dataset.team)
+    if (el.dataset.group) {
+      const m = members(el.dataset.kind, el.dataset.group)
       const all = m.every(p => picked.has(p.ref))
       for (const p of m) all ? picked.delete(p.ref) : picked.add(p.ref)
     } else if (picked.has(el.dataset.ref)) picked.delete(el.dataset.ref)
