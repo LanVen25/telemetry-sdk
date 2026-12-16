@@ -622,6 +622,44 @@ export function mountReportButton(send, { position = 'right', nudge = null } = {
   $('[data-readall]').addEventListener('click', () => { for (const n of histData.received) n.read = true; nudge.read('all'); drawHistory() })
   $('[data-clearall]').addEventListener('click', () => { histData.received = []; nudge.clear('all'); drawHistory() })
 
+  // ── The sound: a VW Beetle horn, beep beep, made in code so there is no file to ship ──
+  // Browsers only allow sound after the person has touched the page, so the context is made lazily and
+  // resumed on the first tap or key. Until then an arriving nudge is silent rather than an error.
+  let audio = null
+  const unlock = () => {
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)()
+      if (audio.state === 'suspended') audio.resume()
+    } catch { audio = null }
+  }
+  const unlockEvents = ['pointerdown', 'keydown', 'touchstart']
+  for (const t of unlockEvents) window.addEventListener(t, unlock, { capture: true, passive: true })
+  const honk = () => {
+    if (!audio || audio.state !== 'running') return
+    const t0 = audio.currentTime + 0.02
+    for (const start of [0, 0.26]) { // two short blasts
+      const at = t0 + start
+      const gain = audio.createGain()
+      const tone = audio.createBiquadFilter()
+      tone.type = 'lowpass'
+      tone.frequency.value = 1400
+      gain.gain.setValueAtTime(0.0001, at)
+      gain.gain.exponentialRampToValueAtTime(0.22, at + 0.03)
+      gain.gain.setValueAtTime(0.22, at + 0.14)
+      gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.2)
+      gain.connect(tone).connect(audio.destination)
+      // A Beetle's horn is a buzzy pair of notes a third apart.
+      for (const hz of [349, 440]) {
+        const o = audio.createOscillator()
+        o.type = 'sawtooth'
+        o.frequency.value = hz
+        o.connect(gain)
+        o.start(at)
+        o.stop(at + 0.22)
+      }
+    }
+  }
+
   // ── Incoming nudges ──
   const MAX_TOASTS = 3
   // Repeat nudges from one person collapse into one card: the latest reason, and a count.
@@ -716,7 +754,7 @@ export function mountReportButton(send, { position = 'right', nudge = null } = {
         buildList()
         drawToasts()
         if (panel.dataset.view === 'history' && ev.type === 'incoming') loadHistory()
-        if (ev.type === 'incoming' || (ev.type === 'state' && ev.fresh && ev.fresh.length)) dance()
+        if (ev.type === 'incoming' || (ev.type === 'state' && ev.fresh && ev.fresh.length)) { dance(); honk() }
         // A gentle reminder while something stays unread.
         clearInterval(reminder)
         if (data.unread.length) reminder = setInterval(() => { if (!document.hidden && nudge.data.unread.length) dance() }, 25_000)
@@ -838,6 +876,8 @@ export function mountReportButton(send, { position = 'right', nudge = null } = {
       observer.disconnect()
       themeWatch.disconnect()
       unsub()
+      for (const t of unlockEvents) window.removeEventListener(t, unlock, true)
+      audio?.close?.()
       clearInterval(reminder)
       for (const type of ['keydown', 'keyup', 'keypress']) window.removeEventListener(type, onKey, true)
       window.removeEventListener('resize', schedule)
