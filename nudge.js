@@ -131,6 +131,17 @@ export function makeNudge(base, anonKey, getState) {
         app: s?.app || '', page: location.pathname,
       }).then(d => { if (!d.ok) throw new Error(d.error || 'nudge failed'); return d.sent })
     },
+    history() {
+      return fetch(`${base}/history?email=${encodeURIComponent(email)}`, { cache: 'no-store' })
+        .then(r => (r.ok ? r.json() : null)).catch(() => null)
+        .then(d => (d && d.ok ? d : { received: [], sent: [] }))
+    },
+    // Clears from this person's history (and counts as read).
+    clear(id) {
+      data.unread = id === 'all' ? [] : data.unread.filter(u => u.id !== id)
+      emit({ type: 'state', fresh: [] })
+      return post('/read', id === 'all' ? { email, all: '1', clear: '1' } : { email, id, clear: '1' }).catch(() => {})
+    },
     // Optimistic: it leaves the list at once; the relay tells every other tab.
     read(id) {
       data.unread = id === 'all' ? [] : data.unread.filter(u => u.id !== id)

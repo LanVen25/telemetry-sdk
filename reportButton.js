@@ -73,6 +73,7 @@ const STYLE = `
 .toast.out { animation: toast-out .22s ease-in both; }
 @keyframes toast-in { from { opacity: 0; transform: translateX(24px) scale(.94) } to { opacity: 1; transform: none } }
 @keyframes toast-out { to { opacity: 0; transform: translateX(24px) scale(.94) } }
+.toasts[hidden] { display: none; }
 .toast b { font-weight: 600; }
 .toast .why { margin: 2px 0 0; color: var(--text); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-word; }
 .toast .where { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
@@ -101,7 +102,7 @@ const STYLE = `
   transition: grid-template-rows .34s cubic-bezier(.3,.9,.3,1), opacity .2s ease, visibility 0s linear .34s;
 }
 .sec > div { min-height: 0; overflow: hidden; padding: 3px; margin: -3px; }
-.panel[data-view="report"] .sec-report, .panel[data-view="nudge"] .sec-nudge, .panel[data-view="done"] .sec-done,
+.panel[data-view="report"] .sec-report, .panel[data-view="nudge"] .sec-nudge, .panel[data-view="done"] .sec-done, .panel[data-view="history"] .sec-hist,
 .panel[data-view="report"] .sec-actions, .panel[data-view="nudge"] .sec-actions,
 .panel[data-view="report"][data-staff] .sec-modes, .panel[data-view="nudge"][data-staff] .sec-modes {
   grid-template-rows: 1fr; opacity: 1; visibility: visible; pointer-events: auto;
@@ -175,6 +176,33 @@ textarea:focus, .search:focus { outline: none; border-color: var(--accent); box-
 .btn:disabled { opacity: .5; cursor: default; }
 .btn .logo { width: 18px; height: 18px; border-radius: 5px; }
 .done { margin: 0; }
+.row.split { justify-content: space-between; align-items: center; }
+.row .grp { display: flex; gap: 8px; }
+.panel:not([data-staff]) [data-history] { display: none; }
+.panel:not([data-staff]) .sec-actions .row.split { justify-content: flex-end; }
+.btn.ghost { background: transparent; border-color: transparent; color: var(--muted); padding: 0 12px; }
+.btn.ghost:hover { background: var(--soft); color: var(--text); }
+.btn.small { height: 32px; padding: 0 14px; font-size: 13px; }
+.hbadge { min-width: 17px; height: 17px; padding: 0 5px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-size: 11px; line-height: 17px; font-weight: 600; text-align: center; }
+.hbadge:empty { display: none; }
+.hist { height: 232px; padding: 4px; }
+.item { display: flex; gap: 10px; align-items: flex-start; padding: 8px; border-radius: 9px; transition: background .12s ease, opacity .2s ease, transform .2s ease; }
+.item:hover { background: var(--soft); }
+.item.gone { opacity: 0; transform: translateX(14px); }
+.item .av { margin-top: 1px; }
+.item .body { flex: 1; min-width: 0; font-size: 13px; line-height: 1.4; }
+.item .body b { font-weight: 600; }
+.item .body p { margin: 1px 0 0; word-break: break-word; }
+.item .body .meta { display: inline; }
+.item .body p + .meta { display: block; margin-top: 1px; }
+.item .meta { font-size: 11px; color: var(--muted); }
+.item .dotu { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); flex: none; margin-top: 6px; }
+.item .tools { display: flex; gap: 2px; flex: none; opacity: 0; transition: opacity .12s ease; }
+.item:hover .tools, .item:focus-within .tools { opacity: 1; }
+@media (hover: none) { .item .tools { opacity: 1; } }
+.tool { height: 24px; padding: 0 8px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); font-size: 12px; cursor: pointer; }
+.tool:hover { background: var(--soft-hover); color: var(--text); }
+.tool:focus-visible { outline: 2px solid var(--accent); }
 .modes { display: flex; gap: 6px; margin: 0 0 14px; padding: 3px; border-radius: 999px; background: var(--soft); position: relative; }
 .modes .pill {
   position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc(50% - 6px); border-radius: 999px;
@@ -284,10 +312,24 @@ export function mountReportButton(send, { position = 'right', nudge = null } = {
         <p class="done"></p>
         <div class="row"><span class="after"></span><button class="btn primary" type="button" data-close>Done</button></div>
       </div></div>
+      <div class="sec sec-hist"><div>
+        <div class="types" role="tablist" aria-label="History">
+          <button type="button" class="chip" role="tab" aria-checked="true" data-h="received">Received</button>
+          <button type="button" class="chip" role="tab" aria-checked="false" data-h="sent">Sent</button>
+        </div>
+        <div class="list hist" aria-live="polite"></div>
+        <div class="row split">
+          <button class="btn" type="button" data-back>Back</button>
+          <span class="grp"><button class="btn small" type="button" data-readall>Mark all read</button><button class="btn small" type="button" data-clearall>Clear all</button></span>
+        </div>
+      </div></div>
       <div class="sec sec-actions"><div>
-        <div class="row">
-          <button class="btn" type="button" data-cancel>Cancel</button>
-          <button class="btn primary" type="button" data-send>Send</button>
+        <div class="row split">
+          <button class="btn ghost" type="button" data-history>History <span class="hbadge"></span></button>
+          <span class="grp">
+            <button class="btn" type="button" data-cancel>Cancel</button>
+            <button class="btn primary" type="button" data-send>Send</button>
+          </span>
         </div>
       </div></div>
     </div>
@@ -464,6 +506,69 @@ export function mountReportButton(send, { position = 'right', nudge = null } = {
   $('[data-close]').addEventListener('click', close)
   $('[data-cancel]').addEventListener('click', close)
 
+  // ── History: everything received (read, clear) and sent in the last 30 days ──
+  let histTab = 'received'
+  let histData = { received: [], sent: [] }
+  const histList = $('.hist')
+  const ago = iso => {
+    const m = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60000))
+    return m < 1 ? 'now' : m < 60 ? `${m}m` : m < 1440 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d`
+  }
+  const where = n => esc([n.app, n.page].filter(Boolean).join(' · '))
+  const drawHistory = () => {
+    const rows = histData[histTab]
+    if (!rows.length) {
+      histList.innerHTML = `<p class="empty">${histTab === 'received' ? 'Nothing received in the last 30 days.' : 'You have not sent any nudges lately.'}</p>`
+    } else if (histTab === 'received') {
+      histList.innerHTML = rows.map(n => `<div class="item" data-id="${esc(n.id)}">
+        <span class="av">${esc(initials(n.name))}</span>
+        <div class="body"><b>${esc(n.name)}</b> <span class="meta">${ago(n.at)}</span>${n.reason ? `<p>${esc(n.reason)}</p>` : ''}<span class="meta">${where(n)}</span></div>
+        ${n.read ? '' : '<span class="dotu" title="Unread"></span>'}
+        <span class="tools">${n.read ? '' : '<button class="tool" type="button" data-act="read">Read</button>'}<button class="tool" type="button" data-act="clear">Clear</button></span></div>`).join('')
+    } else {
+      histList.innerHTML = rows.map(n => {
+        const to = n.to.length > 2 ? `${n.to.slice(0, 2).join(', ')} +${n.to.length - 2}` : n.to.join(', ')
+        return `<div class="item"><span class="av">${esc(initials(n.to[0] || '?'))}</span>
+          <div class="body"><b>To ${esc(to || 'someone')}</b> <span class="meta">${ago(n.at)}</span>${n.reason ? `<p>${esc(n.reason)}</p>` : ''}<span class="meta">${where(n)}</span></div></div>`
+      }).join('')
+    }
+    const recv = $('[data-readall]'), clr = $('[data-clearall]')
+    recv.disabled = clr.disabled = histTab !== 'received' || !histData.received.length
+    recv.disabled = recv.disabled || histData.received.every(n => n.read)
+  }
+  const loadHistory = () => nudge.history().then(d => { histData = d; drawHistory() })
+  const showHistory = () => {
+    $('.title').textContent = 'History'
+    $('.sub').textContent = 'Nudges from the last 30 days'
+    view('history')
+    histList.innerHTML = '<p class="empty">Loading</p>'
+    loadHistory()
+  }
+  $('[data-history]').addEventListener('click', showHistory)
+  $('[data-back]').addEventListener('click', () => {
+    $('.title').textContent = COPY[mode].title
+    $('.sub').textContent = COPY[mode].sub
+    view(mode)
+  })
+  for (const t of panel.querySelectorAll('[data-h]')) t.addEventListener('click', () => {
+    histTab = t.dataset.h
+    for (const o of panel.querySelectorAll('[data-h]')) o.setAttribute('aria-checked', String(o === t))
+    drawHistory()
+  })
+  histList.addEventListener('click', e => {
+    const b = e.target.closest('[data-act]')
+    const item = b && b.closest('.item')
+    if (!item) return
+    const n = histData.received.find(x => x.id === item.dataset.id)
+    if (!n) return
+    if (b.dataset.act === 'read') { n.read = true; nudge.read(n.id); drawHistory(); return }
+    item.classList.add('gone')
+    nudge.clear(n.id)
+    setTimeout(() => { histData.received = histData.received.filter(x => x.id !== n.id); drawHistory() }, 200)
+  })
+  $('[data-readall]').addEventListener('click', () => { for (const n of histData.received) n.read = true; nudge.read('all'); drawHistory() })
+  $('[data-clearall]').addEventListener('click', () => { histData.received = []; nudge.clear('all'); drawHistory() })
+
   // ── Incoming nudges ──
   const MAX_TOASTS = 3
   const dismiss = (el, id) => {
@@ -502,6 +607,7 @@ export function mountReportButton(send, { position = 'right', nudge = null } = {
       tail.firstChild.textContent = `${more} more waiting`
     } else if (tail) tail.remove()
     const n = unread.length
+    panel.querySelector('.hbadge').textContent = n ? String(n > 9 ? '9+' : n) : ''
     mark.classList.toggle('alert', n > 0)
     mark.querySelector('.count').textContent = n > 9 ? '9+' : String(n || '')
   }
@@ -518,6 +624,7 @@ export function mountReportButton(send, { position = 'right', nudge = null } = {
         if (staff) panel.setAttribute('data-staff', ''); else { panel.removeAttribute('data-staff'); if (mode === 'nudge') switchTo('report') }
         buildList()
         drawToasts()
+        if (panel.dataset.view === 'history' && ev.type === 'incoming') loadHistory()
         if (ev.type === 'incoming' || (ev.type === 'state' && ev.fresh && ev.fresh.length)) dance()
         // A gentle reminder while something stays unread.
         clearInterval(reminder)
@@ -537,6 +644,7 @@ export function mountReportButton(send, { position = 'right', nudge = null } = {
     applyTheme()
     // Opened first: a hidden textarea cannot take focus.
     panel.classList.add('open')
+    toasts.hidden = true
     mode = 'report'
     kind = 0
     busy = false
@@ -559,6 +667,7 @@ export function mountReportButton(send, { position = 'right', nudge = null } = {
   }
   function close() {
     panel.classList.remove('open')
+    toasts.hidden = false
     mark.setAttribute('aria-expanded', 'false')
   }
 
