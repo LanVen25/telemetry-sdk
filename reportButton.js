@@ -151,6 +151,16 @@ textarea:focus, .search:focus { outline: none; border-color: var(--accent); box-
 .chip[aria-checked="true"] { background: var(--accent); border-color: transparent; color: var(--on-accent); }
 .chip:focus-visible, .person:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* The people list: a fixed window that scrolls, so a long staff list never grows the box. */
+.listwrap { position: relative; }
+.listwrap .list { margin-bottom: 14px; }
+.confirm {
+  position: absolute; left: 6px; right: 6px; bottom: 20px; display: flex; align-items: center; gap: 10px; padding: 10px 12px;
+  border-radius: 12px; background: var(--bg); border: 1px solid var(--accent); box-shadow: var(--shadow); font-size: 13px; line-height: 1.35;
+  opacity: 0; visibility: hidden; pointer-events: none; transform: translateY(10px) scale(.98);
+  transition: opacity .18s ease, transform .28s cubic-bezier(.2,1.3,.35,1), visibility 0s linear .28s;
+}
+.confirm.show { opacity: 1; visibility: visible; pointer-events: auto; transform: none; transition: opacity .18s ease, transform .28s cubic-bezier(.2,1.3,.35,1), visibility 0s; }
+.confirm .ctext { flex: 1; min-width: 0; }
 .list { height: 136px; overflow-y: auto; margin: 0 0 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--field); padding: 4px; }
 .person {
   display: flex; align-items: center; gap: 10px; width: 100%; height: 44px; padding: 0 8px; border: 0; border-radius: 9px;
@@ -321,7 +331,11 @@ export function mountReportButton(send, { position = 'right', nudge = null } = {
       <div class="sec sec-nudge"><div>
         <label for="find">Who do you need?</label>
         <input class="search" id="find" type="search" placeholder="Search people or teams" autocomplete="off" />
-        <div class="list" role="group" aria-label="People to nudge"></div>
+        <div class="listwrap">
+          <div class="list" role="group" aria-label="People to nudge"></div>
+          <div class="confirm" role="alertdialog" aria-live="assertive"><span class="ctext"></span>
+            <span class="grp"><button class="btn small" type="button" data-cno>Cancel</button><button class="btn small primary" type="button" data-cyes>Select</button></span></div>
+        </div>
         <label for="ntext">Why? Optional</label>
         <textarea id="ntext" maxlength="300"></textarea>
         <p class="note">Your name and this page are sent with it.</p>
@@ -444,14 +458,33 @@ export function mountReportButton(send, { position = 'right', nudge = null } = {
     }
     sync()
   }
+  // Picking a big group is one tap that reaches many people, so it asks first. Removing never asks.
+  const LARGE = 5
+  const confirmBox = $('.confirm')
+  let pending = null
+  const hideConfirm = () => { pending = null; confirmBox.classList.remove('show') }
+  const ask = (n, label, apply) => {
+    pending = apply
+    $('.ctext').innerHTML = `Select <b>${n} people</b> from ${esc(label)}?`
+    confirmBox.classList.add('show')
+    $('[data-cyes]').focus()
+  }
+  $('[data-cno]').addEventListener('click', hideConfirm)
+  $('[data-cyes]').addEventListener('click', () => { const go = pending; hideConfirm(); if (go) go() })
   list.addEventListener('click', e => {
     const el = e.target.closest('.person')
     if (!el) return
+    hideConfirm()
     if (el.dataset.group) {
       const m = members(el.dataset.kind, el.dataset.group)
       const all = m.every(p => picked.has(p.ref))
-      for (const p of m) all ? picked.delete(p.ref) : picked.add(p.ref)
-    } else if (picked.has(el.dataset.ref)) picked.delete(el.dataset.ref)
+      const apply = () => { for (const p of m) all ? picked.delete(p.ref) : picked.add(p.ref); paint() }
+      const adding = m.filter(p => !picked.has(p.ref)).length
+      if (!all && adding >= LARGE) ask(adding, el.querySelector('b').textContent, apply)
+      else apply()
+      return
+    }
+    if (picked.has(el.dataset.ref)) picked.delete(el.dataset.ref)
     else picked.add(el.dataset.ref)
     paint()
   })
@@ -707,6 +740,7 @@ export function mountReportButton(send, { position = 'right', nudge = null } = {
     kind = 0
     busy = false
     picked.clear()
+    hideConfirm()
     clearErrors()
     modes.dataset.mode = 'report'
     for (const b of modes.querySelectorAll('[data-mode]')) b.setAttribute('aria-pressed', String(b.dataset.mode === 'report'))
