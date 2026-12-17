@@ -142,6 +142,8 @@ export function makeNudge(base, anonKey, getState) {
       emit({ type: 'state', fresh: [] })
       return post('/read', id === 'all' ? { email, all: '1', clear: '1' } : { email, id, clear: '1' }).catch(() => {})
     },
+    // Empties this person's Sent list only; the people it went to keep theirs.
+    clearSent() { return post('/read', { email, sent: '1' }).catch(() => {}) },
     // Optimistic: it leaves the list at once; the relay tells every other tab.
     read(id) {
       data.unread = id === 'all' ? [] : data.unread.filter(u => u.id !== id)

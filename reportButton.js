@@ -586,7 +586,8 @@ export function mountReportButton(send, { position = 'right', nudge = null } = {
       }).join('')
     }
     const recv = $('[data-readall]'), clr = $('[data-clearall]')
-    recv.disabled = clr.disabled = histTab !== 'received' || !histData.received.length
+    recv.disabled = histTab !== 'received' || !histData.received.length
+    clr.disabled = !histData[histTab].length
     recv.disabled = recv.disabled || histData.received.every(n => n.read)
   }
   const loadHistory = () => nudge.history().then(d => { histData = d; drawHistory() })
@@ -622,7 +623,10 @@ export function mountReportButton(send, { position = 'right', nudge = null } = {
     setTimeout(() => { histData.received = histData.received.filter(x => x.id !== n.id); drawHistory() }, 200)
   })
   $('[data-readall]').addEventListener('click', () => { for (const n of histData.received) n.read = true; nudge.read('all'); drawHistory() })
-  $('[data-clearall]').addEventListener('click', () => { histData.received = []; nudge.clear('all'); drawHistory() })
+  $('[data-clearall]').addEventListener('click', () => {
+    if (histTab === 'sent') { histData.sent = []; nudge.clearSent() } else { histData.received = []; nudge.clear('all') }
+    drawHistory()
+  })
 
   // ── The sound: three cricket chirps (nudgeSound.js) ──
   // Browsers only allow sound after the person has touched the page, so the context is made lazily and
