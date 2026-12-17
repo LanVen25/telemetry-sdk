@@ -650,7 +650,7 @@ export function mountReportButton(send, { position = 'right', nudge = null } = {
     if (!audio || !chirp || audio.state !== 'running') return
     const src = audio.createBufferSource()
     const gain = audio.createGain()
-    gain.gain.value = 0.9
+    gain.gain.value = 0.63
     src.buffer = chirp
     src.connect(gain).connect(audio.destination)
     src.start()
