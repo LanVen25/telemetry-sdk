@@ -372,6 +372,8 @@ export function initTelemetry(options) {
   // would ever report.
   const onRejection = event => {
     const reason = event.reason
+    // Two tabs sharing one sign in: Supabase frees a stuck lock and carries on. Nothing broke.
+    if (/^Lock broken by another request with the 'steal' option/.test(reason?.message || '')) return
     if (publicSite && !isOurs(reason?.stack)) return
     capture('unhandled_rejection', 'error', describe(reason), reason instanceof Error ? reason.stack : null)
   }

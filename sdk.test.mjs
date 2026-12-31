@@ -52,6 +52,7 @@ await wait()
 
 reject({ message: 'permission denied', code: '42501' })
 listeners.error.forEach(fn => fn({ message: 'ResizeObserver loop completed with undelivered notifications.' }))
+reject({ message: "Lock broken by another request with the 'steal' option." })
 reject(new TypeError(''))
 await send()
 assert.deepEqual(events().map(e => e.message), ['permission denied', 'TypeError'])
