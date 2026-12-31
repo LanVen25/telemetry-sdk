@@ -23,7 +23,7 @@
 //     accumulate layers of wrappers.
 // ─────────────────────────────────────────────────────────────────────────────
 
-import { boundedBody, scrubBody, scrubQuery, scrubText, scrubUrl } from './scrub.js'
+import { boundedBody, scrubBody, scrubQuery, scrubText, scrubUrl, scrubValue } from './scrub.js'
 
 // One ring per lane rather than one for everything. With a single ring, an app
 // that polls fills it with requests within seconds and the clicks and routes,
@@ -308,8 +308,10 @@ function describe(el) {
  * `resolveRoute` is optional and app-supplied: it turns location.pathname into
  * the router's path PATTERN ('/cases/:id' rather than '/cases/8fa1...'). Route
  * patterns keep crumb cardinality low and keep record ids out of the payload.
+ *
+ * `contentFree` is for public websites: no button text, no query strings and no bodies.
  */
-export function install({ resolveRoute, ownUrl } = {}) {
+export function install({ resolveRoute, ownUrl, contentFree = false } = {}) {
   if (typeof window === 'undefined') return () => {}
 
   const teardown = []
@@ -338,7 +340,7 @@ export function install({ resolveRoute, ownUrl } = {}) {
       route: here(),
       ...extra,
     }
-    const query = scrubQuery(url)
+    const query = contentFree ? '' : scrubQuery(url)
     if (query) crumb.query = query
     if (get) Object.assign(crumb, responseInfo(get))
     return crumb
@@ -354,7 +356,8 @@ export function install({ resolveRoute, ownUrl } = {}) {
     addCrumb({
       type: 'navigation',
       kind,
-      to: routeOf(typeof url === 'string' ? url : location.pathname),
+      // Never the query string: a search box puts a patient's name in it.
+      to: routeOf((typeof url === 'string' && url.split(/[?#]/)[0]) || location.pathname),
     })
   }
 
@@ -392,9 +395,9 @@ export function install({ resolveRoute, ownUrl } = {}) {
         // data-private on, around or inside the control: an app's way to say this
         // text is a person (a customer row, an email address, a row led by their
         // avatar). Named by kind only.
-        label: control && !at.closest('[data-private]') && !at.querySelector('[data-private]') ? labelFor(at) : null,
+        label: !contentFree && control && !at.closest('[data-private]') && !at.querySelector('[data-private]') ? labelFor(at) : null,
         what: control ? (control.semantic ? kindOf(at) : 'button') : null,
-        area: areaOf(at),
+        area: contentFree ? null : areaOf(at),
         to: control ? linkTarget(at, routeOf) : null,
       })
     } catch { /* swallow */ }
@@ -410,7 +413,7 @@ export function install({ resolveRoute, ownUrl } = {}) {
       if (!el || !el.tagName) return
       const tag = el.tagName.toLowerCase()
       if (tag !== 'input' && tag !== 'textarea' && tag !== 'select') return
-      addCrumb({ type: 'focus', target: describe(el), field: el.name || el.id || null, label: fieldLabel(el), area: areaOf(el) })
+      addCrumb({ type: 'focus', target: describe(el), field: el.name || el.id || null, label: fieldLabel(el), area: contentFree ? null : areaOf(el) })
     } catch { /* swallow */ }
   }
   window.addEventListener('focusin', onFocus, { capture: true, passive: true })
@@ -448,7 +451,7 @@ export function install({ resolveRoute, ownUrl } = {}) {
           )
           // A failed request keeps what it sent and what came back. Cloned before
           // the app reads the response, and read afterwards without holding anything up.
-          if (crumb && response.status >= 400 && !isOwn(url)) {
+          if (crumb && !contentFree && response.status >= 400 && !isOwn(url)) {
             if (sentBody) crumb.sent = bodyOf(sentBody)
             try {
               readCopy(response.clone())
@@ -472,7 +475,7 @@ export function install({ resolveRoute, ownUrl } = {}) {
               error: scrubText(error && error.message ? error.message : 'network error', 200),
             })
           )
-          if (crumb && sentBody && !isOwn(url)) crumb.sent = bodyOf(sentBody)
+          if (crumb && !contentFree && sentBody && !isOwn(url)) crumb.sent = bodyOf(sentBody)
           tell({ method: String(method).toUpperCase(), url, status: 0, startedAt, ms: Date.now() - started })
           // Rethrow untouched. The wrapper observes; it must not alter the
           // rejection the caller sees.
@@ -513,7 +516,7 @@ export function install({ resolveRoute, ownUrl } = {}) {
                 text: this.statusText || undefined,
               })
             )
-            if (crumb && (this.status === 0 || this.status >= 400) && !isOwn(meta.url)) {
+            if (crumb && !contentFree && (this.status === 0 || this.status >= 400) && !isOwn(meta.url)) {
               if (sent) crumb.sent = bodyOf(sent)
               try {
                 if (!this.responseType || this.responseType === 'text') crumb.got = bodyOf(String(this.responseText || '').slice(0, 8000))
@@ -546,7 +549,7 @@ export function install({ resolveRoute, ownUrl } = {}) {
           .map(a => {
             if (typeof a === 'string') return a
             if (a instanceof Error) return `${a.name}: ${a.message}`
-            try { return JSON.stringify(a) } catch { return String(a) }
+            try { return JSON.stringify(scrubValue(a)) } catch { return String(a) }
           })
           .join(' ')
         addCrumb({ type: 'console', level, message: scrubText(message, 300) })

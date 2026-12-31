@@ -99,6 +99,28 @@ function signatureOf(kind, message, stack) {
   return `${kind}::${String(message).slice(0, 200)}::${head.slice(0, 300)}`
 }
 
+/** The words in anything thrown. Supabase throws plain objects, whose text is in `message`. */
+function describe(reason) {
+  if (typeof reason === 'string' && reason) return reason
+  if (typeof reason?.message === 'string' && reason.message) return reason.message
+  if (reason instanceof Error) return reason.name || 'Error with no message'
+  try {
+    return JSON.stringify(reason) || 'Unhandled promise rejection'
+  } catch {
+    return 'Unhandled promise rejection'
+  }
+}
+
+/**
+ * On a public website the page also runs other people's code: browser extensions, and
+ * scripts that social apps inject. Only an error that names one of our own files is ours.
+ */
+function isOurs(text) {
+  const t = String(text || '')
+  if (/-extension:\/\//.test(t)) return false
+  return t.includes(`//${location.host}/`) || /\/\/(?:[\w-]+\.)*(?:venneir\.com|blitzdental\.co\.uk)\//.test(t)
+}
+
 function buildEvent(kind, level, message, stack, extra, trusted) {
   return {
     kind,
@@ -108,7 +130,10 @@ function buildEvent(kind, level, message, stack, extra, trusted) {
     occurred_at: new Date().toISOString(),
     release: state.release,
     environment: state.environment,
-    url: scrubUrl(typeof location !== 'undefined' ? location.href : null),
+    // A path can hold a key (a return code), so a public site sends the route instead.
+    url: state.publicSite
+      ? location.origin + (state.resolveRoute ? safeRoute(state.resolveRoute) : location.pathname)
+      : scrubUrl(typeof location !== 'undefined' ? location.href : null),
     route: state.resolveRoute
       ? safeRoute(state.resolveRoute)
       : typeof location !== 'undefined'
@@ -159,7 +184,11 @@ async function readText(copy) {
 async function reportEdgeFailure({ method, url, status, ms, body, copy }, ingestUrl) {
   try {
     if (!(status >= 500) || String(url).startsWith(ingestUrl)) return
-    const name = /\/functions\/v1\/([^/?#]+)/.exec(String(url))
+    const name = state?.publicSite
+      ? isOurs(`${new URL(url, location.href).href}/`) || /\/(?:functions|rest)\/v1\//.test(String(url))
+        ? /\/(?:functions\/v1|rest\/v1\/rpc|api)\/([^/?#]+)/.exec(String(url))
+        : null
+      : /\/functions\/v1\/([^/?#]+)/.exec(String(url))
     if (!name) return
     let trusted = null
     if (state && state.captureBodies) {
@@ -226,6 +255,11 @@ export function initTelemetry(options) {
     nudgeUrl = String(ingestUrl || '').replace(/tel-ingest\/?$/, 'tel-nudge'),
     performance: measurePerformance = true,
     tracePropagationTargets = [],
+    // A website the public uses. Nobody there is staff, so nothing they typed, sent, received
+    // or read on a button is kept, whatever the dashboard's settings say.
+    publicSite = false,
+    // Error events caught before this script arrived (loader/site.js).
+    early = [],
   } = options || {}
 
   if (!app || !ingestUrl || !anonKey) {
@@ -233,7 +267,9 @@ export function initTelemetry(options) {
     return null
   }
 
-  const isLocal = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)
+  // A Capacitor app is served from localhost inside the phone. That is the live app, not a
+  // developer's machine.
+  const isLocal = !window.Capacitor?.isNativePlatform?.() && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)
   const env = environment || (isLocal ? 'development' : 'production')
 
   // Off in local development by default. Otherwise every hot reload and every
@@ -256,7 +292,8 @@ export function initTelemetry(options) {
     // off deliberately, not to have it silently off because a fetch was slow.
     captureIdentity: true,
     // Same idea for request and response bodies of failed edge function calls.
-    captureBodies: true,
+    captureBodies: !publicSite,
+    publicSite,
     sessionRef: randomId('s_'),
     device: null,
     ingestUrl,
@@ -274,7 +311,7 @@ export function initTelemetry(options) {
     })
   } catch { /* a device reading must never stop telemetry starting */ }
 
-  state.teardown.push(installCrumbs({ resolveRoute, ownUrl: ingestUrl }))
+  state.teardown.push(installCrumbs({ resolveRoute, ownUrl: ingestUrl, contentFree: publicSite }))
 
   // ── Performance ──
   // Web Vitals and request timing, sent when the tab is hidden. The route is the
@@ -315,11 +352,14 @@ export function initTelemetry(options) {
 
   // ── Uncaught errors ──
   const onError = event => {
+    // The browser saying it will finish a layout next frame. Nothing broke.
+    if (/^ResizeObserver loop/.test(event.message || '')) return
     const error = event.error
+    if (publicSite && !isOurs(`${event.filename || ''}\n${error?.stack || ''}`)) return
     capture(
       'browser_error',
       'error',
-      error?.message || event.message || 'Unknown error',
+      error?.message || event.message || error?.name || 'Unknown error',
       error?.stack || `at ${event.filename}:${event.lineno}:${event.colno}`
     )
   }
@@ -332,31 +372,24 @@ export function initTelemetry(options) {
   // would ever report.
   const onRejection = event => {
     const reason = event.reason
-    const message =
-      reason instanceof Error
-        ? reason.message
-        : typeof reason === 'string'
-          ? reason
-          : (() => {
-              try {
-                return JSON.stringify(reason)
-              } catch {
-                return 'Unhandled promise rejection'
-              }
-            })()
-    capture('unhandled_rejection', 'error', message, reason instanceof Error ? reason.stack : null)
+    if (publicSite && !isOurs(reason?.stack)) return
+    capture('unhandled_rejection', 'error', describe(reason), reason instanceof Error ? reason.stack : null)
   }
   window.addEventListener('unhandledrejection', onRejection)
   state.teardown.push(() => window.removeEventListener('unhandledrejection', onRejection))
+
+  for (const event of early) (event.type === 'error' ? onError : onRejection)(event)
 
   // ── Report a problem ──
   // Mounted even when the mark is hidden, so openBugReport() works from an
   // app's own menu. The mark itself stays hidden until setTelemetryUser names
   // someone: only signed-in people can report.
-  state.showReportMark = reportButton !== false
+  state.wantsReportMark = reportButton !== false
+  state.showReportMark = state.wantsReportMark
   state.nudge = nudgeUrl ? makeNudge(String(nudgeUrl).replace(/\/+$/, ''), anonKey, () => state) : null
   if (state.nudge) state.teardown.push(() => state.nudge.destroy())
-  const reporter = mountReportButton(reportBug, {
+  // A public website never gets the button, so nothing is added to its page.
+  const reporter = !publicSite && mountReportButton(reportBug, {
     position: reportButton === 'left' ? 'left' : 'right',
     nudge: state.nudge,
   })
@@ -366,6 +399,22 @@ export function initTelemetry(options) {
   // Sent on load and every four minutes, against a fifteen minute staleness
   // window in the dashboard. Three chances to be heard before an app is marked
   // as silent, so one dropped request does not raise a false alarm.
+  // What the dashboard allows. Every heartbeat answers with it, so a switch in the
+  // dashboard reaches tabs that are already open, in both directions.
+  const applySettings = body => {
+    if (!state || !body) return
+    if (typeof body.capture_identity === 'boolean') state.captureIdentity = body.capture_identity
+    if (typeof body.capture_bodies === 'boolean') state.captureBodies = body.capture_bodies && !publicSite
+    if (typeof body.collect === 'boolean') {
+      state.collect = body.collect
+      const reportsOff = !body.collect && body.reports === false
+      if (reportsOff !== Boolean(state.reportsOff)) {
+        state.reportsOff = reportsOff
+        state.showReportMark = state.wantsReportMark && !reportsOff
+        setReportVisible(Boolean(state.hasUser) && state.showReportMark && !state.pageHidesMark)
+      }
+    }
+  }
   const beat = () => {
     try {
       fetch(ingestUrl, {
@@ -379,7 +428,10 @@ export function initTelemetry(options) {
         // session_ref lets the collector count sessions per release, which is
         // what crash free rate is measured against.
         body: JSON.stringify({ app, heartbeat: true, release, environment: env, session_ref: state?.sessionRef }),
-      }).catch(() => {})
+      })
+        .then(response => (response.ok ? response.json() : null))
+        .then(applySettings)
+        .catch(() => {})
     } catch { /* swallow */ }
   }
   beat()
@@ -390,32 +442,12 @@ export function initTelemetry(options) {
   // fails the SDK keeps the assumed default rather than blocking init, because
   // error reporting must not depend on a settings lookup succeeding.
   //
-  // The response is honoured for the life of the page. A toggle in the dashboard
-  // takes effect on the next load, which is soon enough for a setting that
-  // changes about once.
   fetch(`${ingestUrl}?settings=1&app=${encodeURIComponent(app)}`, {
     method: 'GET',
     headers: { apikey: anonKey, Authorization: `Bearer ${anonKey}` },
   })
     .then(response => (response.ok ? response.json() : null))
-    .then(body => {
-      if (body && typeof body.capture_identity === 'boolean') {
-        state.captureIdentity = body.capture_identity
-      }
-      if (body && typeof body.capture_bodies === 'boolean') {
-        state.captureBodies = body.capture_bodies
-      }
-      // This app is halted or switched off in the dashboard. Stop capturing for this
-      // page; the report button stays only when the dashboard allows reports.
-      if (state && body && body.collect === false) {
-        state.collect = false
-        if (body.reports === false) {
-          state.showReportMark = false
-          state.reportsOff = true
-          setReportVisible(false)
-        }
-      }
-    })
+    .then(applySettings)
     .catch(() => {})
 
   return state
@@ -468,7 +500,7 @@ export function captureError(error, extra) {
   return capture(
     'manual',
     'error',
-    isError ? error.message : String(error),
+    describe(error),
     isError ? error.stack : null,
     extra
   )

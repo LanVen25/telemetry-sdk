@@ -38,6 +38,8 @@ export interface TelemetryOptions {
    *  `x-telemetry-trace` in its CORS Access-Control-Allow-Headers first, or the
    *  browser refuses the request. */
   tracePropagationTargets?: Array<string | RegExp>
+  /** A website the public uses: nothing a visitor typed, sent or read is kept. Set by loader/site.js. */
+  publicSite?: boolean
 }
 
 export interface TelemetryEvent {

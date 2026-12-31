@@ -27,6 +27,11 @@ const DEDUPE_WINDOW_MS = 10_000
 const MAX_QUEUE = 30
 const MAX_EVENTS_PER_MINUTE = 20
 const MAX_BODY_BYTES = 400_000
+// Browsers refuse a keepalive request or a beacon over 64KB outright. Refused batches were
+// requeued, grew, and jammed all reporting for the life of the tab.
+const KEEPALIVE_BYTES = 60_000
+
+const byteSize = text => new TextEncoder().encode(text).length
 
 let config = null
 let queue = []
@@ -76,11 +81,12 @@ export function enqueue(event, signature) {
 
   const now = nowMs()
 
-  // Dedupe first, so a repeat does not consume rate-limit budget.
+  // Dedupe first, so a repeat does not consume rate-limit budget. The window runs from the
+  // event that was sent: moving it on every repeat meant an error firing every few seconds
+  // was reported once and then never again.
   const seen = recent.get(signature)
   if (seen && now - seen.at < DEDUPE_WINDOW_MS) {
     seen.event.duplicate_count = (seen.event.duplicate_count || 1) + 1
-    seen.at = now
     scheduleFlush()
     return
   }
@@ -122,9 +128,9 @@ function scheduleFlush() {
   }, FLUSH_DEBOUNCE_MS)
 }
 
-function buildBody(events) {
+function buildBody(events, limit) {
   const body = JSON.stringify({ app: config.app, events })
-  if (body.length <= MAX_BODY_BYTES) return body
+  if (byteSize(body) <= limit) return body
 
   // Oversized batch. Rather than dropping it, send the events with their stacks
   // and breadcrumbs trimmed: a truncated trail still identifies the bug, whereas
@@ -155,7 +161,8 @@ export function flush(useBeacon = false) {
 
   let body
   try {
-    body = buildBody(batch)
+    // On the way out only a small body can go at all, so it is trimmed to fit.
+    body = buildBody(batch, useBeacon ? KEEPALIVE_BYTES : MAX_BODY_BYTES)
   } catch {
     // Unserialisable payload. Dropping it is correct: retrying will not make it
     // serialisable, and the console already has the original error.
@@ -185,7 +192,7 @@ export function flush(useBeacon = false) {
 
   fetch(config.ingestUrl, {
     method: 'POST',
-    keepalive: true,
+    keepalive: byteSize(body) <= KEEPALIVE_BYTES,
     headers: {
       'Content-Type': 'application/json',
       apikey: config.anonKey,
@@ -249,7 +256,7 @@ export function sendNow(extra) {
   }
   fetch(config.ingestUrl, {
     method: 'POST',
-    keepalive: true,
+    keepalive: byteSize(body) <= KEEPALIVE_BYTES,
     headers: {
       'Content-Type': 'application/json',
       apikey: config.anonKey,

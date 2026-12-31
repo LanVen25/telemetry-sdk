@@ -127,11 +127,17 @@ export function installPerf({ send, ingestUrl, tracePropagationTargets = [] }) {
     }
   } catch { /* leave null */ }
 
+  // A tab opened in the background paints when someone looks at it, which says nothing
+  // about how fast the page was.
+  const openedHidden = document.visibilityState === 'hidden'
+
   observe('paint', entries => {
+    if (openedHidden) return
     for (const entry of entries) if (entry.name === 'first-contentful-paint') vitals.fcp = entry.startTime
   })
 
   observe('largest-contentful-paint', entries => {
+    if (openedHidden) return
     const last = entries[entries.length - 1]
     if (last) vitals.lcp = last.startTime
   })
